@@ -1,0 +1,10 @@
+Para usar TU modelo de Teachable Machine, copia aquí los 3 archivos que descargas
+(Exportar modelo -> Tensorflow.js -> Descargar mi modelo):
+
+  model.json
+  metadata.json
+  weights.bin
+
+Sin estos archivos Argos usa el detector general (reconoce 80 objetos comunes:
+celular, botella, taza, laptop, mouse, teclado, libro, tijeras...).
+Puedes dejar este LEEME.txt en la carpeta, no estorba.
