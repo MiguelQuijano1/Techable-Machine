@@ -5,6 +5,10 @@ export interface Prediction {
 
 /** Objeto detectado con su recuadro (en píxeles del video) */
 export interface Box {
+  /** Identificador estable del objeto seguido entre fotogramas */
+  id?: number
+  /** true si el objeto no se vio en el último instante (se dibuja atenuado) */
+  stale?: boolean
   label: string
   confidence: number
   x: number

@@ -32,6 +32,7 @@ export default function App() {
   const { status: modelStatus, kind, error: modelError, predictions, boxes, fps } = useClassifier({
     videoRef,
     active: live,
+    threshold,
   })
 
   // Umbral inicial según el motor: tu modelo es más seguro de sí mismo que el detector general
@@ -45,10 +46,8 @@ export default function App() {
     [kind, people, predictions],
   )
 
-  const visibleBoxes = useMemo(
-    () => boxes.filter((b) => b.confidence >= threshold && (people || b.label !== PERSON_LABEL)),
-    [boxes, threshold, people],
-  )
+  // La confianza mínima ya la aplica el seguidor (con histéresis); aquí solo se oculta a las personas si no se piden
+  const visibleBoxes = useMemo(() => boxes.filter((b) => people || b.label !== PERSON_LABEL), [boxes, people])
 
   const top = useMemo(
     () =>
@@ -56,7 +55,7 @@ export default function App() {
     [listed],
   )
 
-  const detection = useMemo<Detection | null>(() => {
+  const rawDetection = useMemo<Detection | null>(() => {
     if (!live) return null
     if (kind === 'coco') {
       let best: Detection | null = null
@@ -68,6 +67,22 @@ export default function App() {
     if (!top || IDLE_CLASS.test(top.className)) return null
     return top.probability >= threshold ? { label: top.className, confidence: top.probability } : null
   }, [live, kind, visibleBoxes, top, threshold])
+
+  // Con tu modelo propio no hay seguidor: se mantiene la detección un instante para que no parpadee
+  const TM_HOLD_MS = 700
+  const [detection, setDetection] = useState<Detection | null>(null)
+  useEffect(() => {
+    if (rawDetection) {
+      setDetection(rawDetection)
+      return
+    }
+    if (!live || kind !== 'tm') {
+      setDetection(null)
+      return
+    }
+    const t = window.setTimeout(() => setDetection(null), TM_HOLD_MS)
+    return () => window.clearTimeout(t)
+  }, [rawDetection, live, kind])
 
   // Registro: anota una detección cuando se mantiene estable unos instantes
   const stableTicks = kind === 'coco' ? 4 : 6

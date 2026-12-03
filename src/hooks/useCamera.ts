@@ -32,10 +32,26 @@ export function useCamera(videoRef: RefObject<HTMLVideoElement>) {
       releaseStream()
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: mode, width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: {
+            facingMode: mode,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 },
+          },
           audio: false,
         })
         streamRef.current = stream
+
+        // Enfoque y exposición automáticos continuos (si la cámara los soporta): un objeto borroso se confunde más
+        const track = stream.getVideoTracks()[0]
+        track
+          ?.applyConstraints({
+            advanced: [{ focusMode: 'continuous', exposureMode: 'continuous', whiteBalanceMode: 'continuous' }],
+          } as unknown as MediaTrackConstraints)
+          .catch(() => {
+            /* la cámara no soporta estos controles: se usa la configuración por defecto */
+          })
+
         const video = videoRef.current
         if (video) {
           video.srcObject = stream

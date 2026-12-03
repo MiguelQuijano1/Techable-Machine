@@ -42,7 +42,18 @@ export default function Boxes({ boxes, videoRef, mirrored, main }: BoxesProps) {
           if (mirrored) x = size.w - (x + w)
           const isMain = main !== null && b.label === main.label && b.confidence === main.confidence
           return (
-            <div key={`${b.label}-${i}`} className={`det-box ${isMain ? 'main' : ''}`} style={{ left: x, top: y, width: w, height: h }}>
+            <div
+              key={b.id ?? `${b.label}-${i}`}
+              className={`det-box ${isMain ? 'main' : ''}`}
+              style={{
+                left: x,
+                top: y,
+                width: w,
+                height: h,
+                opacity: b.stale ? 0.5 : 1,
+                transition: 'left 0.1s linear, top 0.1s linear, width 0.1s linear, height 0.1s linear, opacity 0.2s',
+              }}
+            >
               <i />
               <i />
               <i />

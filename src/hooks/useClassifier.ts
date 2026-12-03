@@ -3,10 +3,13 @@ import type { Box, EngineKind, ModelStatus, Prediction } from '../types'
 import { loadTeachableMachine, localModelUrls, type TMModel } from '../lib/teachableMachine'
 import { getCocoDetector, type CocoDetector } from '../lib/coco'
 import { translateLabel } from '../lib/labels'
+import { Tracker, type RawDet } from '../lib/tracker'
 
 interface Options {
   videoRef: RefObject<HTMLVideoElement>
   active: boolean
+  /** Confianza mínima elegida en Ajustes (0-1) */
+  threshold: number
 }
 
 const zeros = (labels: string[]): Prediction[] => labels.map((className) => ({ className, probability: 0 }))
@@ -21,7 +24,7 @@ function summarize(found: Box[]): Prediction[] {
     .slice(0, 6)
 }
 
-export function useClassifier({ videoRef, active }: Options) {
+export function useClassifier({ videoRef, active, threshold }: Options) {
   const tmRef = useRef<TMModel | null>(null)
   const cocoRef = useRef<CocoDetector | null>(null)
   const [status, setStatus] = useState<ModelStatus>('loading')
@@ -30,50 +33,55 @@ export function useClassifier({ videoRef, active }: Options) {
   const [predictions, setPredictions] = useState<Prediction[]>([])
   const [boxes, setBoxes] = useState<Box[]>([])
   const [fps, setFps] = useState(0)
+  const thresholdRef = useRef(threshold)
+
+  useEffect(() => {
+    thresholdRef.current = threshold
+  }, [threshold])
 
   // Si hay un modelo en public/model lo usa; si no, usa el detector general (real, sin entrenar)
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
-      const { model, metadata } = localModelUrls()
+      ; (async () => {
+        const { model, metadata } = localModelUrls()
 
-      let hasOwnModel = false
-      try {
-        const res = await fetch(model, { cache: 'no-store' })
-        if (res.ok) {
-          await res.json()
-          hasOwnModel = true
+        let hasOwnModel = false
+        try {
+          const res = await fetch(model, { cache: 'no-store' })
+          if (res.ok) {
+            await res.json()
+            hasOwnModel = true
+          }
+        } catch {
+          hasOwnModel = false
         }
-      } catch {
-        hasOwnModel = false
-      }
-      if (cancelled) return
-
-      try {
-        if (hasOwnModel) {
-          const loaded = await loadTeachableMachine(model, metadata)
-          if (cancelled) return
-          tmRef.current = loaded
-          setPredictions(zeros(loaded.getClassLabels()))
-          setKind('tm')
-        } else {
-          const detector = await getCocoDetector()
-          if (cancelled) return
-          cocoRef.current = detector
-          setPredictions([])
-          setKind('coco')
-        }
-        setStatus('ready')
-      } catch {
         if (cancelled) return
-        setError(
-          hasOwnModel
-            ? 'No se pudo cargar tu modelo. Revisa que model.json, metadata.json y weights.bin estén en public/model.'
-            : 'No se pudo cargar el detector. Revisa que la carpeta public/models/coco-ssd esté completa y recarga la página.',
-        )
-        setStatus('error')
-      }
-    })()
+
+        try {
+          if (hasOwnModel) {
+            const loaded = await loadTeachableMachine(model, metadata)
+            if (cancelled) return
+            tmRef.current = loaded
+            setPredictions(zeros(loaded.getClassLabels()))
+            setKind('tm')
+          } else {
+            const detector = await getCocoDetector()
+            if (cancelled) return
+            cocoRef.current = detector
+            setPredictions([])
+            setKind('coco')
+          }
+          setStatus('ready')
+        } catch {
+          if (cancelled) return
+          setError(
+            hasOwnModel
+              ? 'No se pudo cargar tu modelo. Revisa que model.json, metadata.json y weights.bin estén en public/model.'
+              : 'No se pudo cargar el detector. Revisa que la carpeta public/models/coco-ssd esté completa y recarga la página.',
+          )
+          setStatus('error')
+        }
+      })()
 
     return () => {
       cancelled = true
@@ -97,6 +105,7 @@ export function useClassifier({ videoRef, active }: Options) {
     let windowStart = performance.now()
     const minGap = kind === 'tm' ? 110 : 50
     const smooth = new Map<string, number>()
+    const tracker = new Tracker()
 
     const tick = async (now: number) => {
       raf = requestAnimationFrame(tick)
@@ -119,18 +128,21 @@ export function useClassifier({ videoRef, active }: Options) {
             }),
           )
         } else if (kind === 'coco' && cocoRef.current) {
-          const found = await cocoRef.current.detect(video, 12, 0.4)
+          // Se pide con confianza baja (0.25) y el seguidor decide qué mostrar: así un fotograma flojo no borra el objeto
+          const found = await cocoRef.current.detect(video, 20, 0.25)
           if (cancelled) return
-          const mapped: Box[] = found.map((d) => ({
+          const raw: RawDet[] = found.map((d) => ({
+            cls: d.class,
             label: translateLabel(d.class),
-            confidence: d.score,
+            score: d.score,
             x: d.bbox[0],
             y: d.bbox[1],
             w: d.bbox[2],
             h: d.bbox[3],
           }))
-          setBoxes(mapped)
-          setPredictions(summarize(mapped))
+          const tracked = tracker.update(raw, performance.now(), thresholdRef.current, video.videoWidth, video.videoHeight)
+          setBoxes(tracked)
+          setPredictions(summarize(tracked))
         }
 
         frames += 1
